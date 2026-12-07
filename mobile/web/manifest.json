@@ -1,11 +1,11 @@
 {
-    "name": "wesbar",
+    "name": "Wesbar - Layanan Warga",
     "short_name": "wesbar",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F7F2EB",
+    "theme_color": "#334EAC",
+    "description": "Layanan warga, keamanan, pengumuman, dan akses tamu Wesbar.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

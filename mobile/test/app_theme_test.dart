@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wesbar/app_theme.dart';
-import 'package:wesbar/panic_layout.dart';
+import 'package:wesbar/widgets/panic_layout.dart';
 import 'package:wesbar/status_indicator.dart';
 
 void main() {
@@ -76,6 +76,9 @@ void main() {
       ),
     ));
 
+    expect(find.byType(NavigationDestination), findsNWidgets(5));
+    await tester.tap(find.byIcon(Icons.qr_code_2_outlined));
+    expect(selectedIndex, 3);
     await tester.tap(find.byIcon(Icons.confirmation_number_outlined));
     expect(selectedIndex, 2);
   });

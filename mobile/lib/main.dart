@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'emergency_contact_pages.dart';
+import 'emergency_contact_repository.dart';
+
 import 'app_theme.dart';
 import 'broadcast_pages.dart';
 import 'broadcast_repository.dart';
@@ -15,6 +18,12 @@ import 'resident_repository.dart';
 import 'resident_home.dart';
 import 'ticket_management_pages.dart';
 import 'ticket_management_repository.dart';
+import 'ticket_sla_pages.dart';
+import 'ticket_sla_repository.dart';
+import 'guest_repository.dart';
+import 'guest_scanner_page.dart';
+import 'manual_gate_log_pages.dart';
+import 'manual_gate_log_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -126,6 +135,43 @@ class _WesbarAppState extends State<WesbarApp> {
     ));
   }
 
+  void _openTicketSlaManagement(ResidentProfile profile) {
+    _navigatorKey.currentState?.push<void>(MaterialPageRoute<void>(
+      builder: (_) => TicketSlaManagementPage(
+        profile: profile,
+        gateway: SupabaseTicketSlaGateway(widget.repository.client),
+      ),
+    ));
+  }
+
+  void _openGuestQrScanner(ResidentProfile profile) {
+    _navigatorKey.currentState?.push<void>(MaterialPageRoute<void>(
+      builder: (_) => GuestQrScannerPage(
+        profile: profile,
+        gateway: SupabaseGuestGateway(widget.repository.client),
+      ),
+    ));
+  }
+
+  void _openManualGateLog(ResidentProfile profile) {
+    _navigatorKey.currentState?.push<void>(MaterialPageRoute<void>(
+      builder: (_) => ManualGateLogPage(
+        profile: profile,
+        gateway: SupabaseManualGateGateway(widget.repository.client),
+      ),
+    ));
+  }
+
+  void _openEmergencyContactManagement(ResidentProfile profile) {
+    _navigatorKey.currentState?.push<void>(MaterialPageRoute<void>(
+      builder: (_) => EmergencyContactManagementPage(
+        profile: profile,
+        gateway:
+            SupabaseEmergencyContactManagementGateway(widget.repository.client),
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -226,6 +272,8 @@ class _WesbarAppState extends State<WesbarApp> {
         },
         onManageResidents: () => _openResidentManagement(profile),
         onManageTickets: () => _openTicketManagement(profile),
+        onManageEmergencyContacts: () =>
+            _openEmergencyContactManagement(profile),
         onSignOut: _signOut,
       );
     }
@@ -241,6 +289,15 @@ class _WesbarAppState extends State<WesbarApp> {
             : null,
         onManageTickets: const ['pengurus_rw', 'admin'].contains(profile.role)
             ? () => _openTicketManagement(profile)
+            : null,
+        onManageSlaRules: profile.role == 'admin'
+            ? () => _openTicketSlaManagement(profile)
+            : null,
+        onOpenGate: profile.role == 'security'
+            ? () => _openGuestQrScanner(profile)
+            : null,
+        onRecordManualGuest: profile.role == 'security'
+            ? () => _openManualGateLog(profile)
             : null,
       );
     }

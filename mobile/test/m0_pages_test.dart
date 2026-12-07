@@ -20,6 +20,10 @@ class _NoopPanicGateway implements PanicGateway {
       const [];
 
   @override
+  Future<List<IncidentSummary>> myIncidentHistory(String profileId) async =>
+      const [];
+
+  @override
   Future<List<IncidentSummary>> incomingIncidents(String profileId) async =>
       const [];
 
@@ -117,6 +121,49 @@ void main() {
     await tester.tap(find.text('Ajukan verifikasi'));
     await tester.pump();
     expect(submissions, 1);
+  });
+
+  testWidgets('onboarding explains demo address format and lookup errors',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(
+      home: OnboardingPage(
+        onSubmit: ({
+          required name,
+          required phone,
+          required rtCode,
+          required jalanName,
+          required houseNumber,
+          required consent,
+        }) async {
+          throw StateError('Alamat tidak ditemukan. Hubungi pengurus RT.');
+        },
+        onSignOut: () async {},
+      ),
+    ));
+
+    expect(find.textContaining('kode RT DEMO-01'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).at(0), 'Warga Demo');
+    await tester.enterText(find.byType(TextFormField).at(2), 'DEMO-01');
+    await tester.enterText(find.byType(TextFormField).at(3), 'Jalan Contoh');
+    await tester.enterText(find.byType(TextFormField).at(4), '04');
+    await tester.tap(find.byKey(const Key('consent_checkbox')));
+    await tester.ensureVisible(find.text('Ajukan verifikasi'));
+    await tester.tap(find.text('Ajukan verifikasi'));
+    await tester.pump();
+
+    expect(
+      find.text(
+        'Alamat tidak ditemukan. Periksa kode RT, nama jalan, dan nomor '
+        'rumah agar sesuai dengan data pengurus.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Bad state:'), findsNothing);
   });
 
   testWidgets('RT verifies a pending resident after confirmation',

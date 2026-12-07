@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'm0_repository.dart';
-import 'panic_layout.dart';
+import 'widgets/panic_layout.dart';
 import 'status_indicator.dart';
 import 'ticket_management_repository.dart';
 import 'ticket_repository.dart';

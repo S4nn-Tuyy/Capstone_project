@@ -7,8 +7,43 @@ import 'broadcast_pages.dart';
 import 'broadcast_repository.dart';
 import 'm0_repository.dart';
 import 'm1_repository.dart';
-import 'panic_layout.dart';
-import 'status_indicator.dart';
+import 'widgets/panic_layout.dart';
+
+String _incidentKindLabel(String value) => value
+    .split('_')
+    .map((part) =>
+        part.isEmpty ? part : '${part[0].toUpperCase()}${part.substring(1)}')
+    .join(' ');
+
+String _incidentStatusLabel(String value) => switch (value) {
+      'aktif' => 'Aktif',
+      'ditangani' => 'Ditangani',
+      'selesai' => 'Selesai',
+      'alarm_palsu' => 'Alarm palsu',
+      _ => _incidentKindLabel(value),
+    };
+
+String _formatIncidentTime(DateTime value) {
+  final local = value.toLocal();
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+  String twoDigits(int part) => part.toString().padLeft(2, '0');
+
+  return '${local.day} ${months[local.month - 1]} ${local.year}, '
+      '${twoDigits(local.hour)}.${twoDigits(local.minute)}';
+}
 
 class PanicButtonPage extends StatefulWidget {
   const PanicButtonPage({
@@ -28,6 +63,7 @@ class _PanicButtonPageState extends State<PanicButtonPage>
     with WidgetsBindingObserver {
   late Future<List<EmergencyContact>> _contacts;
   late Future<List<IncidentSummary>> _incidents;
+  late Future<List<IncidentSummary>> _history;
   late Future<List<IncidentSummary>> _incomingIncidents;
   StreamSubscription<void>? _changes;
   Timer? _countdown;
@@ -68,6 +104,7 @@ class _PanicButtonPageState extends State<PanicButtonPage>
   void _load() {
     _contacts = widget.gateway.contacts(widget.profile.rtId!);
     _incidents = widget.gateway.myActiveIncidents(widget.profile.id);
+    _history = widget.gateway.myIncidentHistory(widget.profile.id);
     _incomingIncidents = widget.gateway.incomingIncidents(widget.profile.id);
     if (mounted) setState(() {});
   }
@@ -144,12 +181,6 @@ class _PanicButtonPageState extends State<PanicButtonPage>
     }
   }
 
-  String _responseLabel(String? response) => switch (response) {
-        'menuju' => 'Saya menuju lokasi',
-        'tidak_bisa' => 'Tidak bisa membantu',
-        _ => 'Menunggu respons',
-      };
-
   Future<void> _call(EmergencyContact contact) async {
     final uri = Uri(scheme: 'tel', path: contact.phone);
     try {
@@ -194,6 +225,7 @@ class _PanicButtonPageState extends State<PanicButtonPage>
           onCancelCountdown: _cancelCountdown,
           sending: _sending,
           activeIncidents: _activeIncidents(),
+          incidentHistory: _incidentHistory(),
           incomingAlerts: _incomingAlerts(),
           contacts: _emergencyContacts(),
         ),
@@ -203,13 +235,26 @@ class _PanicButtonPageState extends State<PanicButtonPage>
         future: _incidents,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return EmptyNote('Insiden belum dapat dimuat: ${snapshot.error}');
+            return EmptyState(
+              icon: Icons.error_outline,
+              text: 'Insiden aktif belum dapat dimuat.',
+              isError: true,
+              actionLabel: 'Coba lagi',
+              actionKey: const Key('retry_active_incidents'),
+              onAction: _load,
+            );
           }
           if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const PanicListLoading(label: 'Memuat insiden aktif');
           }
           if (snapshot.data!.isEmpty) {
-            return const EmptyNote('Tidak ada insiden aktif.');
+            return EmptyState(
+              icon: Icons.inbox_outlined,
+              text: 'Tidak ada insiden aktif.',
+              actionLabel: 'Muat ulang',
+              actionKey: const Key('refresh_active_incidents'),
+              onAction: _load,
+            );
           }
           return Column(
             children: [
@@ -224,18 +269,81 @@ class _PanicButtonPageState extends State<PanicButtonPage>
         },
       );
 
+  Widget _incidentHistory() => FutureBuilder<List<IncidentSummary>>(
+        future: _history,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return EmptyState(
+              icon: Icons.error_outline,
+              text: 'Riwayat insiden belum dapat dimuat.',
+              isError: true,
+              actionLabel: 'Coba lagi',
+              actionKey: const Key('retry_incident_history'),
+              onAction: _load,
+            );
+          }
+          if (!snapshot.hasData) {
+            return const PanicListLoading(label: 'Memuat riwayat insiden');
+          }
+          if (snapshot.data!.isEmpty) {
+            return EmptyState(
+              icon: Icons.history,
+              text: 'Belum ada insiden selesai atau alarm palsu.',
+              actionLabel: 'Muat ulang',
+              actionKey: const Key('refresh_incident_history'),
+              onAction: _load,
+            );
+          }
+          return Column(
+            children: [
+              for (final incident in snapshot.data!)
+                ListTile(
+                  key: Key('incident_history_${incident.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    incident.status == 'selesai'
+                        ? Icons.check_circle_outline
+                        : Icons.warning_amber_rounded,
+                  ),
+                  title: Text(
+                    '${_incidentKindLabel(incident.kind)} · '
+                    '${_incidentStatusLabel(incident.status)}',
+                  ),
+                  subtitle: Text(
+                    '${incident.location}\n'
+                    '${_formatIncidentTime(incident.createdAt)}',
+                  ),
+                  isThreeLine: true,
+                ),
+            ],
+          );
+        },
+      );
+
   Widget _incomingAlerts() => FutureBuilder<List<IncidentSummary>>(
         future: _incomingIncidents,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return EmptyNote(
-                'Alert masuk belum dapat dimuat: ${snapshot.error}');
+            return EmptyState(
+              icon: Icons.error_outline,
+              text: 'Alert masuk belum dapat dimuat.',
+              isError: true,
+              actionLabel: 'Coba lagi',
+              actionKey: const Key('retry_incoming_alerts'),
+              onAction: _load,
+            );
           }
           if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const PanicListLoading(label: 'Memuat alert masuk');
           }
           if (snapshot.data!.isEmpty) {
-            return const EmptyNote('Tidak ada alert masuk yang aktif.');
+            return EmptyState(
+              icon: Icons.notifications_none_outlined,
+              text: 'Tidak ada alert masuk yang aktif.',
+              actionLabel: 'Muat ulang',
+              actionKey: const Key('refresh_incoming_alerts'),
+              onAction: _load,
+            );
           }
           return Column(
             children: [
@@ -262,12 +370,7 @@ class _PanicButtonPageState extends State<PanicButtonPage>
                             child: const Text('Tidak bisa'),
                           ),
                         ]
-                      : [
-                          Text(
-                            'Respons Anda: '
-                            '${_responseLabel(incident.recipientResponse)}',
-                          ),
-                        ],
+                      : const [],
                 ),
             ],
           );
@@ -278,28 +381,35 @@ class _PanicButtonPageState extends State<PanicButtonPage>
         future: _contacts,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return EmptyNote(
-                'Kontak darurat belum dapat dimuat: ${snapshot.error}');
+            return EmptyState(
+              icon: Icons.error_outline,
+              text: 'Kontak darurat belum dapat dimuat.',
+              isError: true,
+              actionLabel: 'Coba lagi',
+              actionKey: const Key('retry_emergency_contacts'),
+              onAction: _load,
+            );
           }
           if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const PanicListLoading(label: 'Memuat kontak darurat');
           }
           if (snapshot.data!.isEmpty) {
-            return const EmptyNote(
-              'Kontak belum disiapkan pengurus. Jika darurat, '
-              'hubungi layanan resmi setempat.',
+            return EmptyState(
+              icon: Icons.call_outlined,
+              text: 'Kontak belum disiapkan pengurus. Jika darurat, '
+                  'hubungi layanan resmi setempat.',
+              actionLabel: 'Periksa lagi',
+              actionKey: const Key('refresh_emergency_contacts'),
+              onAction: _load,
             );
           }
           return Column(
             children: [
               for (final contact in snapshot.data!)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.call),
-                  title: Text(contact.name),
-                  subtitle:
-                      Text('${contact.type ?? 'Umum'} - ${contact.phone}'),
-                  onTap: () => _call(contact),
+                ContactTile(
+                  name: contact.name,
+                  role: '${contact.type ?? 'Umum'} - ${contact.phone}',
+                  onCall: () => _call(contact),
                 ),
             ],
           );
@@ -317,6 +427,9 @@ class IncidentInboxPage extends StatefulWidget {
     this.onOpenBroadcast,
     this.onManageResidents,
     this.onManageTickets,
+    this.onManageSlaRules,
+    this.onOpenGate,
+    this.onRecordManualGuest,
   });
 
   final ResidentProfile profile;
@@ -326,6 +439,9 @@ class IncidentInboxPage extends StatefulWidget {
   final VoidCallback? onOpenBroadcast;
   final VoidCallback? onManageResidents;
   final VoidCallback? onManageTickets;
+  final VoidCallback? onManageSlaRules;
+  final VoidCallback? onOpenGate;
+  final VoidCallback? onRecordManualGuest;
 
   @override
   State<IncidentInboxPage> createState() => _IncidentInboxPageState();
@@ -371,131 +487,279 @@ class _IncidentInboxPageState extends State<IncidentInboxPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('Insiden darurat'),
-          actions: [
-            if (widget.onManageResidents != null)
-              IconButton(
-                key: const Key('manage_residents'),
-                tooltip: 'Kelola data warga',
-                onPressed: widget.onManageResidents,
-                icon: const Icon(Icons.people_alt_outlined),
-              ),
-            if (widget.onOpenBroadcast != null &&
-                widget.broadcastGateway != null)
-              BroadcastShortcut(
-                profileId: widget.profile.id,
-                gateway: widget.broadcastGateway!,
-                onPressed: widget.onOpenBroadcast!,
-              )
-            else if (widget.onOpenBroadcast != null)
-              IconButton(
-                key: const Key('open_broadcast'),
-                tooltip: 'Pengumuman',
-                onPressed: widget.onOpenBroadcast,
-                icon: const Icon(Icons.campaign_outlined),
-              ),
+  Widget build(BuildContext context) {
+    final hasGateActions =
+        widget.onOpenGate != null || widget.onRecordManualGuest != null;
+    final colors = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Insiden darurat'),
+        actions: [
+          if (widget.onManageResidents != null)
             IconButton(
-                tooltip: 'Segarkan',
-                onPressed: _busy ? null : _refresh,
-                icon: const Icon(Icons.refresh)),
+              key: const Key('manage_residents'),
+              tooltip: 'Kelola data warga',
+              onPressed: widget.onManageResidents,
+              icon: const Icon(Icons.people_alt_outlined),
+            ),
+          if (widget.onOpenBroadcast != null && widget.broadcastGateway != null)
+            BroadcastShortcut(
+              profileId: widget.profile.id,
+              gateway: widget.broadcastGateway!,
+              onPressed: widget.onOpenBroadcast!,
+            )
+          else if (widget.onOpenBroadcast != null)
             IconButton(
-                tooltip: 'Keluar',
-                onPressed: widget.onSignOut,
-                icon: const Icon(Icons.logout)),
-          ],
-        ),
-        body: Column(
-          children: [
-            if (widget.onManageTickets != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    key: const Key('manage_tickets'),
-                    onPressed: widget.onManageTickets,
-                    icon: const Icon(Icons.confirmation_number_outlined),
-                    label: const Text('Kelola tiket wilayah'),
+              key: const Key('open_broadcast'),
+              tooltip: 'Pengumuman',
+              onPressed: widget.onOpenBroadcast,
+              icon: const Icon(Icons.campaign_outlined),
+            ),
+          IconButton(
+            tooltip: 'Segarkan',
+            onPressed: _busy ? null : _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            tooltip: 'Keluar',
+            onPressed: widget.onSignOut,
+            icon: const Icon(Icons.logout),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (hasGateActions)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: colors.primaryContainer,
+                            foregroundColor: colors.onPrimaryContainer,
+                            child: const Icon(Icons.door_front_door_outlined),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Akses gerbang',
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Validasi undangan atau catat kunjungan tamu.',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(
+                                          color: colors.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (widget.onOpenGate != null) ...[
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            key: const Key('open_guest_qr_scanner'),
+                            onPressed: widget.onOpenGate,
+                            icon: const Icon(Icons.qr_code_scanner),
+                            label: const Text('Validasi QR tamu'),
+                          ),
+                        ),
+                      ],
+                      if (widget.onRecordManualGuest != null) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            key: const Key('open_manual_guest_log'),
+                            onPressed: widget.onRecordManualGuest,
+                            icon: const Icon(Icons.edit_note_outlined),
+                            label: const Text('Catat tamu manual'),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
-            Expanded(
-              child: FutureBuilder<List<IncidentSummary>>(
-                future: _incidents,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Center(
-                      child: Text('Gagal memuat insiden: ${snapshot.error}'),
-                    );
-                  }
-                  if (!snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final incidents = snapshot.data!;
-                  if (incidents.isEmpty) {
-                    return const Center(
-                        child: Text('Tidak ada insiden aktif.'));
-                  }
-                  return ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: incidents.length,
-                    itemBuilder: (context, index) {
-                      final incident = incidents[index];
-                      return _IncidentCard(
-                        incident: incident,
-                        gateway: widget.gateway,
-                        showResponses: false,
-                        actions: [
-                          OutlinedButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => _act(() => widget.gateway
-                                    .respond(incident.id, 'menuju')),
-                            icon: const Icon(Icons.directions_run),
-                            label: const Text('Saya menuju'),
-                          ),
-                          OutlinedButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _act(() => widget.gateway
-                                    .respond(incident.id, 'tidak_bisa')),
-                            child: const Text('Tidak bisa'),
-                          ),
-                          if (incident.status == 'aktif')
-                            FilledButton.tonal(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _act(() => widget.gateway
-                                      .updateStatus(incident.id, 'ditangani')),
-                              child: const Text('Tandai ditangani'),
-                            ),
-                          if (incident.status == 'ditangani') ...[
-                            FilledButton.tonal(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _act(() => widget.gateway
-                                      .updateStatus(incident.id, 'selesai')),
-                              child: const Text('Selesai'),
-                            ),
-                            TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _confirmFalseAlarm(incident),
-                              child: const Text('Alarm palsu'),
-                            ),
-                          ],
-                        ],
-                      );
-                    },
-                  );
-                },
+            ),
+          if (widget.onManageTickets != null || widget.onManageSlaRules != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (widget.onManageTickets != null)
+                    OutlinedButton.icon(
+                      key: const Key('manage_tickets'),
+                      onPressed: widget.onManageTickets,
+                      icon: const Icon(Icons.confirmation_number_outlined),
+                      label: const Text('Kelola tiket wilayah'),
+                    ),
+                  if (widget.onManageSlaRules != null)
+                    OutlinedButton.icon(
+                      key: const Key('manage_ticket_sla'),
+                      onPressed: widget.onManageSlaRules,
+                      icon: const Icon(Icons.schedule_outlined),
+                      label: const Text('Atur SLA tiket'),
+                    ),
+                ],
               ),
             ),
-          ],
-        ),
-      );
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: colors.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Insiden aktif',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        'Laporan darurat yang perlu ditindaklanjuti.',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: colors.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<List<IncidentSummary>>(
+              future: _incidents,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'Gagal memuat insiden: ${snapshot.error}',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final incidents = snapshot.data!;
+                if (incidents.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.inbox_outlined,
+                            size: 48,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Tidak ada insiden aktif.',
+                            style: Theme.of(context).textTheme.titleMedium,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Laporan darurat baru akan muncul di sini.',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(color: colors.onSurfaceVariant),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  itemCount: incidents.length,
+                  itemBuilder: (context, index) {
+                    final incident = incidents[index];
+                    return _IncidentCard(
+                      incident: incident,
+                      gateway: widget.gateway,
+                      showResponses: false,
+                      actions: [
+                        OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _act(() => widget.gateway
+                                  .respond(incident.id, 'menuju')),
+                          icon: const Icon(Icons.directions_run),
+                          label: const Text('Saya menuju'),
+                        ),
+                        OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _act(() => widget.gateway
+                                  .respond(incident.id, 'tidak_bisa')),
+                          child: const Text('Tidak bisa'),
+                        ),
+                        if (incident.status == 'aktif')
+                          FilledButton.tonal(
+                            onPressed: _busy
+                                ? null
+                                : () => _act(() => widget.gateway
+                                    .updateStatus(incident.id, 'ditangani')),
+                            child: const Text('Tandai ditangani'),
+                          ),
+                        if (incident.status == 'ditangani') ...[
+                          FilledButton.tonal(
+                            onPressed: _busy
+                                ? null
+                                : () => _act(() => widget.gateway
+                                    .updateStatus(incident.id, 'selesai')),
+                            child: const Text('Selesai'),
+                          ),
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _confirmFalseAlarm(incident),
+                            child: const Text('Alarm palsu'),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _confirmFalseAlarm(IncidentSummary incident) async {
     final confirmed = await showDialog<bool>(
@@ -533,53 +797,54 @@ class _IncidentCard extends StatelessWidget {
   final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) => Card(
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  _label(incident.kind),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                StatusIndicator.incident(context, incident.status),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(incident.location),
-            Text('Dibuat: ${incident.createdAt.toLocal()}'),
-            if (incident.escalatedAt != null) ...[
-              const SizedBox(height: 8),
-              StatusIndicator.escalation(context),
-              const SizedBox(height: 4),
-              const Text(
-                'Belum ada penerima yang menuju lokasi dalam 60 detik.',
-              ),
-            ],
-            if (showResponses)
-              FutureBuilder<int>(
-                future: gateway.responders(incident.id),
-                builder: (context, snapshot) => Text(
-                  snapshot.hasData
-                      ? '${snapshot.data} penerima menyatakan menuju lokasi.'
-                      : 'Memuat respons penerima…',
-                ),
-              ),
-            if (actions.isNotEmpty)
-              Wrap(spacing: 8, runSpacing: 4, children: actions),
-          ]),
-        ),
+  Widget build(BuildContext context) {
+    if (!showResponses) {
+      return _card(
+        responderCount: 0,
+        note: 'Respons Anda: ${_responseLabel(incident.recipientResponse)}',
+      );
+    }
+
+    return FutureBuilder<int>(
+      future: gateway.responders(incident.id),
+      builder: (context, snapshot) => _card(
+        responderCount: snapshot.data ?? 0,
+        note: snapshot.hasError
+            ? 'Jumlah penerima belum dapat dimuat.'
+            : snapshot.hasData
+                ? '${snapshot.data} penerima menyatakan menuju lokasi.'
+                : 'Memuat respons penerima…',
+      ),
+    );
+  }
+
+  Widget _card({required int responderCount, required String note}) => Column(
+        children: [
+          IncidentCard(
+            typeLabel: _incidentKindLabel(incident.kind),
+            statusLabel: _incidentStatusLabel(incident.status),
+            location: incident.location,
+            createdAt: _formatIncidentTime(incident.createdAt),
+            escalated: incident.escalatedAt != null,
+            stage: _stage(responderCount),
+            note: note,
+          ),
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 4, children: actions),
+          ],
+        ],
       );
 
-  String _label(String value) => value
-      .split('_')
-      .map((part) =>
-          part.isEmpty ? part : '${part[0].toUpperCase()}${part.substring(1)}')
-      .join(' ');
+  int _stage(int responderCount) {
+    if (incident.status == 'selesai') return 2;
+    if (responderCount > 0 || incident.recipientResponse == 'menuju') return 1;
+    return 0;
+  }
+
+  String _responseLabel(String? response) => switch (response) {
+        'menuju' => 'Saya menuju lokasi',
+        'tidak_bisa' => 'Tidak bisa membantu',
+        _ => 'Menunggu respons',
+      };
 }

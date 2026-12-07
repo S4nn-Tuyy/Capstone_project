@@ -81,42 +81,6 @@ class ManagedTicket {
       value is String ? DateTime.parse(value) : null;
 }
 
-class TicketHistoryEvent {
-  const TicketHistoryEvent({
-    required this.action,
-    required this.createdAt,
-    this.statusBefore,
-    this.statusAfter,
-    this.levelBefore,
-    this.levelAfter,
-    this.actorName,
-    this.note,
-  });
-
-  final String action;
-  final DateTime createdAt;
-  final String? statusBefore;
-  final String? statusAfter;
-  final String? levelBefore;
-  final String? levelAfter;
-  final String? actorName;
-  final String? note;
-
-  factory TicketHistoryEvent.fromJson(Map<String, dynamic> json) {
-    final actor = json['actor'] as Map<String, dynamic>?;
-    return TicketHistoryEvent(
-      action: json['aksi'] as String,
-      createdAt: DateTime.parse(json['created_at'] as String),
-      statusBefore: json['status_sebelum'] as String?,
-      statusAfter: json['status_sesudah'] as String?,
-      levelBefore: json['level_sebelum'] as String?,
-      levelAfter: json['level_sesudah'] as String?,
-      actorName: actor?['full_name'] as String?,
-      note: json['catatan'] as String?,
-    );
-  }
-}
-
 abstract interface class TicketManagementGateway {
   Future<List<ManagedTicket>> tickets(ResidentProfile profile);
   Future<List<TicketHistoryEvent>> history(

@@ -6,10 +6,12 @@ import 'broadcast_repository.dart';
 import 'm0_repository.dart';
 import 'm1_pages.dart';
 import 'm1_repository.dart';
-import 'panic_layout.dart';
+import 'widgets/panic_layout.dart';
 import 'status_indicator.dart';
 import 'ticket_pages.dart';
 import 'ticket_repository.dart';
+import 'guest_invitation_pages.dart';
+import 'guest_repository.dart';
 
 class ResidentHomeShell extends StatefulWidget {
   const ResidentHomeShell({
@@ -31,6 +33,7 @@ class _ResidentHomeShellState extends State<ResidentHomeShell> {
   late final PanicGateway _panicGateway;
   late final BroadcastGateway _broadcastGateway;
   late final TicketGateway _ticketGateway;
+  late final GuestGateway _guestGateway;
   int _selectedIndex = 0;
 
   @override
@@ -40,6 +43,7 @@ class _ResidentHomeShellState extends State<ResidentHomeShell> {
     _panicGateway = SupabasePanicGateway(client);
     _broadcastGateway = SupabaseBroadcastGateway(client);
     _ticketGateway = SupabaseTicketGateway(client);
+    _guestGateway = SupabaseGuestGateway(client);
   }
 
   @override
@@ -59,6 +63,10 @@ class _ResidentHomeShellState extends State<ResidentHomeShell> {
             ResidentTicketsPage(
               profile: widget.profile,
               gateway: _ticketGateway,
+            ),
+            GuestInvitationsPage(
+              profile: widget.profile,
+              gateway: _guestGateway,
             ),
             _ResidentProfileTab(
               profile: widget.profile,
@@ -119,12 +127,6 @@ class _ResidentProfileTab extends StatelessWidget {
                           subtitle: Text(
                             profile.address ?? 'Alamat belum tersedia',
                           ),
-                        ),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.groups_outlined),
-                          title: const Text('Wilayah'),
-                          subtitle: const Text('RW 5'),
                         ),
                       ],
                     ),

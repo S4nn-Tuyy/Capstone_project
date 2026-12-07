@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -8,14 +9,38 @@ import 'package:wesbar/ticket_pages.dart';
 import 'package:wesbar/ticket_repository.dart';
 
 class _FakeTicketGateway implements TicketGateway {
+  final StreamController<void> changes = StreamController<void>.broadcast();
   List<ResidentTicket> tickets = [];
+  int ticketLoads = 0;
   String? createdCategory;
   String? createdDescription;
   ResidentProfile? createdBy;
   XFile? createdPhoto;
+  List<TicketHistoryEvent> historyEvents = [];
+  bool failHistoryOnce = false;
+  int historyCalls = 0;
 
   @override
-  Future<List<ResidentTicket>> myTickets(String profileId) async => tickets;
+  Future<List<ResidentTicket>> myTickets(String profileId) async {
+    ticketLoads++;
+    return tickets;
+  }
+
+  @override
+  Stream<void> watchChanges(String profileId) => changes.stream;
+
+  @override
+  Future<void> dispose() => changes.close();
+
+  @override
+  Future<List<TicketHistoryEvent>> history(String ticketId) async {
+    historyCalls++;
+    if (failHistoryOnce) {
+      failHistoryOnce = false;
+      throw StateError('Riwayat belum tersedia.');
+    }
+    return historyEvents;
+  }
 
   @override
   Future<void> createTicket({
@@ -87,6 +112,200 @@ void main() {
     expect(find.byKey(const Key('ticket_ticket-1')), findsOneWidget);
     expect(find.text('Baru'), findsOneWidget);
     expect(find.textContaining('RW 05'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('resident can inspect ticket status and escalation history',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = _FakeTicketGateway()
+      ..tickets = [
+        ResidentTicket(
+          id: 'ticket-history',
+          category: 'fasilitas',
+          description: 'Lampu jalan mati.',
+          status: 'ditugaskan',
+          createdAt: DateTime.utc(2026, 11, 19),
+          address: 'Jalan Melati No. 7 · RT 01 · RW 05',
+        ),
+      ]
+      ..historyEvents = [
+        TicketHistoryEvent(
+          action: 'dibuat',
+          createdAt: DateTime.utc(2026, 11, 19, 8),
+          statusAfter: 'baru',
+        ),
+        TicketHistoryEvent(
+          action: 'status',
+          createdAt: DateTime.utc(2026, 11, 19, 9),
+          statusBefore: 'baru',
+          statusAfter: 'ditugaskan',
+        ),
+        TicketHistoryEvent(
+          action: 'eskalasi',
+          createdAt: DateTime.utc(2026, 11, 19, 10),
+          levelBefore: 'rt',
+          levelAfter: 'rw',
+          note: 'Perlu penanganan wilayah.',
+        ),
+      ];
+
+    await tester.pumpWidget(MaterialApp(
+      home: ResidentTicketsPage(profile: resident, gateway: gateway),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ticket_ticket-history')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Riwayat tiket'), findsOneWidget);
+    expect(find.text('Tiket dibuat'), findsOneWidget);
+    expect(find.text('Status Baru → Ditugaskan'), findsOneWidget);
+    expect(find.text('Diteruskan dari RT ke RW'), findsOneWidget);
+    expect(find.text('Catatan: Perlu penanganan wilayah.'), findsOneWidget);
+    expect(gateway.historyCalls, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('resident can retry loading ticket history', (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = _FakeTicketGateway()
+      ..tickets = [
+        ResidentTicket(
+          id: 'ticket-history-retry',
+          category: 'fasilitas',
+          description: 'Lampu jalan mati.',
+          status: 'baru',
+          createdAt: DateTime.utc(2026, 11, 19),
+          address: 'Jalan Melati No. 7 · RT 01 · RW 05',
+        ),
+      ]
+      ..failHistoryOnce = true
+      ..historyEvents = [
+        TicketHistoryEvent(
+          action: 'dibuat',
+          createdAt: DateTime.utc(2026, 11, 19, 8),
+          statusAfter: 'baru',
+        ),
+      ];
+
+    await tester.pumpWidget(MaterialApp(
+      home: ResidentTicketsPage(profile: resident, gateway: gateway),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ticket_ticket-history-retry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ticket_history_retry')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ticket_history_retry')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tiket dibuat'), findsOneWidget);
+    expect(gateway.historyCalls, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('resident sees ticket and history updates in realtime',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = _FakeTicketGateway()
+      ..tickets = [
+        ResidentTicket(
+          id: 'ticket-live',
+          category: 'fasilitas',
+          description: 'Lampu jalan mati.',
+          status: 'baru',
+          createdAt: DateTime.utc(2026, 11, 19),
+          address: 'Jalan Melati No. 7 · RT 01 · RW 05',
+        ),
+      ]
+      ..historyEvents = [
+        TicketHistoryEvent(
+          action: 'dibuat',
+          createdAt: DateTime.utc(2026, 11, 19, 8),
+          statusAfter: 'baru',
+        ),
+      ];
+
+    await tester.pumpWidget(MaterialApp(
+      home: ResidentTicketsPage(profile: resident, gateway: gateway),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Baru'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ticket_ticket-live')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tiket dibuat'), findsOneWidget);
+
+    gateway.tickets = [
+      ResidentTicket(
+        id: 'ticket-live',
+        category: 'fasilitas',
+        description: 'Lampu jalan mati.',
+        status: 'ditugaskan',
+        createdAt: DateTime.utc(2026, 11, 19),
+        address: 'Jalan Melati No. 7 · RT 01 · RW 05',
+      ),
+    ];
+    gateway.historyEvents = [
+      ...gateway.historyEvents,
+      TicketHistoryEvent(
+        action: 'status',
+        createdAt: DateTime.utc(2026, 11, 19, 9),
+        statusBefore: 'baru',
+        statusAfter: 'ditugaskan',
+      ),
+    ];
+    final previousTicketLoads = gateway.ticketLoads;
+    gateway.changes.add(null);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ditugaskan'), findsOneWidget);
+    expect(find.text('Status Baru → Ditugaskan'), findsOneWidget);
+    expect(gateway.ticketLoads, greaterThan(previousTicketLoads));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('resident sees stored ticket deadlines at phone width',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = _FakeTicketGateway()
+      ..tickets = [
+        ResidentTicket(
+          id: 'ticket-deadlines',
+          category: 'fasilitas',
+          description: 'Lampu jalan mati.',
+          status: 'baru',
+          createdAt: DateTime.utc(2026, 11, 19),
+          address: 'Jalan Melati No. 7 · RT 01 · RW 05',
+          responseDueAt: DateTime.utc(2099, 1, 2, 3, 4),
+        ),
+      ];
+
+    await tester.pumpWidget(MaterialApp(
+      home: ResidentTicketsPage(profile: resident, gateway: gateway),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ticket_ticket-deadlines')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tenggat tiket'), findsOneWidget);
+    expect(find.text('Respons'), findsOneWidget);
+    expect(find.textContaining('Batas:'), findsOneWidget);
+    expect(find.textContaining('2099'), findsOneWidget);
+    expect(find.text('Penyelesaian'), findsOneWidget);
+    expect(find.text('Tenggat belum ditetapkan'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

@@ -22,6 +22,44 @@ class PanicSubmission {
   final String? message;
 }
 
+class PanicQueueRetryResult {
+  const PanicQueueRetryResult({
+    required this.delivered,
+    required this.pending,
+  });
+
+  final int delivered;
+  final List<String> pending;
+}
+
+Future<PanicQueueRetryResult> retryPanicQueueEntries(
+  List<String> entries,
+  Future<int> Function(Map<String, String> item) dispatch,
+) async {
+  final pending = <String>[];
+  var delivered = 0;
+
+  for (var index = 0; index < entries.length; index++) {
+    final entry = entries[index];
+    try {
+      final item = Map<String, String>.from(jsonDecode(entry) as Map);
+      final status = await dispatch(item);
+      if (status >= 200 && status < 300) {
+        delivered++;
+      } else {
+        pending.add(entry);
+      }
+    } on FunctionException catch (error) {
+      if (error.status < 400 || error.status >= 500) pending.add(entry);
+    } catch (_) {
+      pending.addAll(entries.skip(index));
+      break;
+    }
+  }
+
+  return PanicQueueRetryResult(delivered: delivered, pending: pending);
+}
+
 class EmergencyContact {
   const EmergencyContact({
     required this.name,
@@ -80,6 +118,7 @@ abstract interface class PanicGateway {
   Future<int> retryPending();
   Future<List<EmergencyContact>> contacts(String rtId);
   Future<List<IncidentSummary>> myActiveIncidents(String profileId);
+  Future<List<IncidentSummary>> myIncidentHistory(String profileId);
   Future<List<IncidentSummary>> incomingIncidents(String profileId);
   Future<List<IncidentSummary>> activeIncidents();
   Future<int> responders(String incidentId);
@@ -100,7 +139,9 @@ class SupabasePanicGateway implements PanicGateway {
 
   String get _userId {
     final id = client.auth.currentUser?.id;
-    if (id == null) throw StateError('Sesi sudah berakhir. Silakan masuk kembali.');
+    if (id == null) {
+      throw StateError('Sesi sudah berakhir. Silakan masuk kembali.');
+    }
     return id;
   }
 
@@ -108,7 +149,9 @@ class SupabasePanicGateway implements PanicGateway {
 
   @override
   Future<PanicSubmission> send(String kind) async {
-    if (!PanicTypes.values.contains(kind)) throw ArgumentError.value(kind, 'kind');
+    if (!PanicTypes.values.contains(kind)) {
+      throw ArgumentError.value(kind, 'kind');
+    }
     return _dispatch({'request_id': _uuid.v4(), 'jenis': kind});
   }
 
@@ -143,7 +186,9 @@ class SupabasePanicGateway implements PanicGateway {
   }
 
   String _functionErrorMessage(dynamic details) {
-    if (details is Map && details['error'] is String) return details['error'] as String;
+    if (details is Map && details['error'] is String) {
+      return details['error'] as String;
+    }
     return 'Permintaan alert ditolak server.';
   }
 
@@ -151,7 +196,9 @@ class SupabasePanicGateway implements PanicGateway {
     final preferences = await SharedPreferences.getInstance();
     final queue = preferences.getStringList(_queueKey) ?? <String>[];
     final id = item['request_id'];
-    if (queue.any((entry) => (jsonDecode(entry) as Map)['request_id'] == id)) return;
+    if (queue.any((entry) => (jsonDecode(entry) as Map)['request_id'] == id)) {
+      return;
+    }
     queue.add(jsonEncode(item));
     await preferences.setStringList(_queueKey, queue);
   }
@@ -163,30 +210,19 @@ class SupabasePanicGateway implements PanicGateway {
     try {
       final preferences = await SharedPreferences.getInstance();
       final queue = preferences.getStringList(_queueKey) ?? <String>[];
-      var sent = 0;
-      for (final entry in queue) {
-        final item = Map<String, String>.from(jsonDecode(entry) as Map);
-        try {
-          final response = await client.functions.invoke(
-            'panic-create',
-            body: {
-              'request_id': item['request_id'],
-              'jenis': item['jenis'],
-              'is_latihan': false,
-            },
-          );
-          if (response.status >= 200 && response.status < 300) {
-            queue.remove(entry);
-            sent++;
-          }
-        } on FunctionException catch (error) {
-          if (error.status >= 400 && error.status < 500) queue.remove(entry);
-        } catch (_) {
-          break;
-        }
-      }
-      await preferences.setStringList(_queueKey, queue);
-      return sent;
+      final result = await retryPanicQueueEntries(queue, (item) async {
+        final response = await client.functions.invoke(
+          'panic-create',
+          body: {
+            'request_id': item['request_id'],
+            'jenis': item['jenis'],
+            'is_latihan': false,
+          },
+        );
+        return response.status;
+      });
+      await preferences.setStringList(_queueKey, result.pending);
+      return result.delivered;
     } finally {
       _retrying = false;
     }
@@ -210,6 +246,17 @@ class SupabasePanicGateway implements PanicGateway {
         .select('id, pelapor_id, jenis, status, lokasi, created_at, eskalasi_at')
         .eq('pelapor_id', profileId)
         .inFilter('status', ['aktif', 'ditangani'])
+        .order('created_at', ascending: false);
+    return rows.map(IncidentSummary.fromJson).toList();
+  }
+
+  @override
+  Future<List<IncidentSummary>> myIncidentHistory(String profileId) async {
+    final rows = await client
+        .from('insiden')
+        .select('id, pelapor_id, jenis, status, lokasi, created_at, eskalasi_at')
+        .eq('pelapor_id', profileId)
+        .inFilter('status', ['selesai', 'alarm_palsu'])
         .order('created_at', ascending: false);
     return rows.map(IncidentSummary.fromJson).toList();
   }
@@ -270,7 +317,9 @@ class SupabasePanicGateway implements PanicGateway {
         .eq('profile_id', _userId)
         .eq('respons', 'menunggu')
         .select('id');
-    if (updated.isEmpty) throw StateError('Respons tidak tersedia atau sudah dikirim.');
+    if (updated.isEmpty) {
+      throw StateError('Respons tidak tersedia atau sudah dikirim.');
+    }
   }
 
   @override
@@ -283,7 +332,9 @@ class SupabasePanicGateway implements PanicGateway {
         .update({'status': status})
         .eq('id', incidentId)
         .select('id');
-    if (updated.isEmpty) throw StateError('Insiden tidak ditemukan atau tidak dapat diubah.');
+    if (updated.isEmpty) {
+      throw StateError('Insiden tidak ditemukan atau tidak dapat diubah.');
+    }
   }
 
   @override
@@ -302,6 +353,12 @@ class SupabasePanicGateway implements PanicGateway {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'insiden_penerima',
+          callback: (_) => _changes?.add(null),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'kontak_darurat',
           callback: (_) => _changes?.add(null),
         )
         .subscribe();

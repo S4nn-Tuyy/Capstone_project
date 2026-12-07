@@ -211,7 +211,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
         consent: _consent,
       );
     } catch (error) {
-      if (mounted) setState(() => _error = 'Pendaftaran gagal: $error');
+      if (mounted) setState(() => _error = _registrationError(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -240,6 +240,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
               children: [
                 const Text('Alamat harus sudah didata pengurus. Pengurus RT '
                     'akan memeriksa identitas dan rumah sebelum akun aktif.'),
+                const SizedBox(height: 8),
+                const Text('Contoh data demo: kode RT DEMO-01 (tanpa awalan '
+                    '“RT ”), jalan Jalan Contoh (tanpa nomor rumah), dan '
+                    'nomor rumah 01–03. Alamat lain harus didaftarkan pengurus '
+                    'lebih dulu.'),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _name,
@@ -254,19 +259,21 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 ),
                 TextFormField(
                   controller: _rt,
-                  decoration:
-                      const InputDecoration(labelText: 'Kode RT, contoh 01'),
+                  decoration: const InputDecoration(labelText: 'Kode RT'),
                   validator: _required,
                 ),
                 TextFormField(
                   controller: _street,
                   decoration: const InputDecoration(
-                      labelText: 'Nama jalan sesuai data pengurus'),
+                      labelText: 'Nama jalan sesuai data pengurus',
+                      helperText: 'Contoh: Jalan Contoh (tanpa nomor rumah)'),
                   validator: _required,
                 ),
                 TextFormField(
                   controller: _number,
-                  decoration: const InputDecoration(labelText: 'Nomor rumah'),
+                  decoration: const InputDecoration(
+                      labelText: 'Nomor rumah',
+                      helperText: 'Contoh demo: 01–03'),
                   validator: _required,
                 ),
                 const SizedBox(height: 12),
@@ -294,6 +301,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
         ),
       ),
     );
+  }
+
+  String _registrationError(Object error) {
+    final message =
+        error is StateError ? error.message.toString() : error.toString();
+    if (message.contains('Alamat tidak ditemukan')) {
+      return 'Alamat tidak ditemukan. Periksa kode RT, nama jalan, dan nomor '
+          'rumah agar sesuai dengan data pengurus.';
+    }
+    return 'Pendaftaran gagal: $message';
   }
 
   String? _required(String? value) =>
@@ -370,6 +387,7 @@ class RtVerificationPage extends StatefulWidget {
     this.onOpenBroadcast,
     this.onManageResidents,
     this.onManageTickets,
+    this.onManageEmergencyContacts,
   });
 
   final ResidentProfile profile;
@@ -383,6 +401,7 @@ class RtVerificationPage extends StatefulWidget {
   final VoidCallback? onOpenBroadcast;
   final VoidCallback? onManageResidents;
   final VoidCallback? onManageTickets;
+  final VoidCallback? onManageEmergencyContacts;
 
   @override
   State<RtVerificationPage> createState() => _RtVerificationPageState();
@@ -542,17 +561,29 @@ class _RtVerificationPageState extends State<RtVerificationPage> {
                 );
               },
             ),
-          if (widget.onManageTickets != null)
+          if (widget.onManageTickets != null ||
+              widget.onManageEmergencyContacts != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  key: const Key('manage_tickets'),
-                  onPressed: widget.onManageTickets,
-                  icon: const Icon(Icons.confirmation_number_outlined),
-                  label: const Text('Kelola tiket layanan'),
-                ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (widget.onManageTickets != null)
+                    OutlinedButton.icon(
+                      key: const Key('manage_tickets'),
+                      onPressed: widget.onManageTickets,
+                      icon: const Icon(Icons.confirmation_number_outlined),
+                      label: const Text('Kelola tiket layanan'),
+                    ),
+                  if (widget.onManageEmergencyContacts != null)
+                    OutlinedButton.icon(
+                      key: const Key('manage_emergency_contacts'),
+                      onPressed: widget.onManageEmergencyContacts,
+                      icon: const Icon(Icons.call_outlined),
+                      label: const Text('Kelola kontak darurat'),
+                    ),
+                ],
               ),
             ),
           Expanded(

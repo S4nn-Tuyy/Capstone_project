@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'm0_repository.dart';
 import 'status_indicator.dart';
 import 'ticket_repository.dart';
+import 'widgets/ticket_sla_summary.dart';
 
 class ResidentTicketsPage extends StatefulWidget {
   const ResidentTicketsPage({
@@ -23,16 +26,29 @@ class ResidentTicketsPage extends StatefulWidget {
 
 class _ResidentTicketsPageState extends State<ResidentTicketsPage> {
   late Future<List<ResidentTicket>> _tickets;
+  StreamSubscription<void>? _changes;
   bool _creating = false;
 
   @override
   void initState() {
     super.initState();
     _tickets = widget.gateway.myTickets(widget.profile.id);
+    _changes = widget.gateway.watchChanges(widget.profile.id).listen((_) {
+      if (mounted) _reload();
+    });
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    widget.gateway.dispose();
+    super.dispose();
   }
 
   void _reload() {
-    setState(() => _tickets = widget.gateway.myTickets(widget.profile.id));
+    setState(() {
+      _tickets = widget.gateway.myTickets(widget.profile.id);
+    });
   }
 
   Future<void> _compose() async {
@@ -53,7 +69,9 @@ class _ResidentTicketsPageState extends State<ResidentTicketsPage> {
         photo: draft.photo,
       );
       if (!mounted) return;
-      setState(() => _tickets = widget.gateway.myTickets(widget.profile.id));
+      setState(() {
+        _tickets = widget.gateway.myTickets(widget.profile.id);
+      });
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -75,6 +93,7 @@ class _ResidentTicketsPageState extends State<ResidentTicketsPage> {
         builder: (_) => _TicketDetailsDialog(
           ticket: ticket,
           gateway: widget.gateway,
+          profileId: widget.profile.id,
         ),
       );
 
@@ -416,11 +435,204 @@ class _TicketComposerState extends State<_TicketComposer> {
       );
 }
 
+class _ResidentTicketHistory extends StatefulWidget {
+  const _ResidentTicketHistory({
+    required this.gateway,
+    required this.profileId,
+    required this.ticketId,
+  });
+
+  final TicketGateway gateway;
+  final String profileId;
+  final String ticketId;
+
+  @override
+  State<_ResidentTicketHistory> createState() => _ResidentTicketHistoryState();
+}
+
+class _ResidentTicketHistoryState extends State<_ResidentTicketHistory> {
+  late Future<List<TicketHistoryEvent>> _history;
+  StreamSubscription<void>? _changes;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _changes = widget.gateway.watchChanges(widget.profileId).listen((_) {
+      if (mounted) _refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    super.dispose();
+  }
+
+  void _load() {
+    _history = widget.gateway.history(widget.ticketId);
+  }
+
+  void _retry() {
+    setState(_load);
+  }
+
+  void _refresh() {
+    setState(_load);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Riwayat tiket', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          FutureBuilder<List<TicketHistoryEvent>>(
+            future: _history,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Riwayat tiket belum dapat dimuat.'),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const Key('ticket_history_retry'),
+                      onPressed: _retry,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Coba lagi'),
+                    ),
+                  ],
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Row(children: [
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 8),
+                  Text('Memuat riwayat tiket…'),
+                ]);
+              }
+
+              final events = snapshot.data!;
+              if (events.isEmpty) {
+                return const Text('Belum ada riwayat perubahan.');
+              }
+              return Column(
+                children: [
+                  for (final event in events)
+                    _ResidentTicketHistoryItem(event: event),
+                ],
+              );
+            },
+          ),
+        ],
+      );
+}
+
+class _ResidentTicketHistoryItem extends StatelessWidget {
+  const _ResidentTicketHistoryItem({required this.event});
+
+  final TicketHistoryEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(_iconFor(event.action), size: 20, color: cs.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_labelFor(event), style: tt.bodyMedium),
+                const SizedBox(height: 2),
+                Text(_dateLabel(event.createdAt),
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                if (event.note != null && event.note!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('Catatan: ${event.note}', style: tt.bodySmall),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _iconFor(String action) => switch (action) {
+        'dibuat' => Icons.add_task_outlined,
+        'status' => Icons.sync_alt,
+        'eskalasi' => Icons.trending_up,
+        _ => Icons.history,
+      };
+
+  String _labelFor(TicketHistoryEvent event) => switch (event.action) {
+        'dibuat' => 'Tiket dibuat',
+        'status' => 'Status ${_statusLabel(event.statusBefore ?? 'baru')} → '
+            '${_statusLabel(event.statusAfter ?? '—')}',
+        'eskalasi' => 'Diteruskan dari ${_levelLabel(event.levelBefore)} '
+            'ke ${_levelLabel(event.levelAfter)}',
+        _ => 'Tiket diperbarui',
+      };
+
+  String _statusLabel(String status) => switch (status) {
+        'baru' => 'Baru',
+        'ditugaskan' => 'Ditugaskan',
+        'diproses' => 'Diproses',
+        'selesai' => 'Selesai',
+        'ditutup' => 'Ditutup',
+        _ => status,
+      };
+
+  String _levelLabel(String? level) => switch (level) {
+        'rt' => 'RT',
+        'rw' => 'RW',
+        _ => level ?? 'wilayah tidak diketahui',
+      };
+
+  String _dateLabel(DateTime value) {
+    final local = value.toLocal();
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    String twoDigits(int part) => part.toString().padLeft(2, '0');
+
+    return '${local.day} ${months[local.month - 1]} ${local.year}, '
+        '${twoDigits(local.hour)}.${twoDigits(local.minute)}';
+  }
+}
+
 class _TicketDetailsDialog extends StatelessWidget {
-  const _TicketDetailsDialog({required this.ticket, required this.gateway});
+  const _TicketDetailsDialog({
+    required this.ticket,
+    required this.gateway,
+    required this.profileId,
+  });
 
   final ResidentTicket ticket;
   final TicketGateway gateway;
+  final String profileId;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -440,6 +652,17 @@ class _TicketDetailsDialog extends StatelessWidget {
                 Text(_dateLabel(ticket.createdAt)),
                 const SizedBox(height: 12),
                 Text(ticket.description),
+                const SizedBox(height: 16),
+                TicketSlaSummary(
+                  ticket: ticket,
+                  formatDate: _dateLabel,
+                ),
+                const SizedBox(height: 16),
+                _ResidentTicketHistory(
+                  gateway: gateway,
+                  profileId: profileId,
+                  ticketId: ticket.id,
+                ),
                 if (ticket.photoPath != null) ...[
                   const SizedBox(height: 16),
                   FutureBuilder<String>(
