@@ -7,6 +7,7 @@ import 'broadcast_pages.dart';
 import 'broadcast_repository.dart';
 import 'm0_repository.dart';
 import 'm1_repository.dart';
+import 'push_notification_action.dart';
 import 'widgets/panic_layout.dart';
 
 String _incidentKindLabel(String value) => value
@@ -424,6 +425,7 @@ class IncidentInboxPage extends StatefulWidget {
     required this.gateway,
     required this.onSignOut,
     this.broadcastGateway,
+    this.onEnableNotifications,
     this.onOpenBroadcast,
     this.onManageResidents,
     this.onManageTickets,
@@ -436,6 +438,7 @@ class IncidentInboxPage extends StatefulWidget {
   final PanicGateway gateway;
   final Future<void> Function() onSignOut;
   final BroadcastGateway? broadcastGateway;
+  final Future<bool> Function()? onEnableNotifications;
   final VoidCallback? onOpenBroadcast;
   final VoidCallback? onManageResidents;
   final VoidCallback? onManageTickets;
@@ -530,6 +533,16 @@ class _IncidentInboxPageState extends State<IncidentInboxPage> {
       ),
       body: Column(
         children: [
+          if (widget.onEnableNotifications != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: PushNotificationAction(
+                  onEnable: widget.onEnableNotifications!,
+                ),
+              ),
+            ),
           if (hasGateActions)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),

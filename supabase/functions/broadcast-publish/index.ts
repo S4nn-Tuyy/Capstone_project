@@ -1,4 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendWebPushToProfiles } from "../_shared/fcm.ts";
+
+declare const EdgeRuntime: {
+  waitUntil(promise: Promise<unknown>): void;
+};
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,6 +19,30 @@ const roles = new Set(["warga", "security", "pengurus_rt", "pengurus_rw", "admin
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
+}
+
+async function notifyAnnouncementRecipients(
+  admin: ReturnType<typeof createClient>,
+  announcementId: string,
+): Promise<void> {
+  const { data, error } = await admin
+    .from("pengumuman_penerima")
+    .select("profile_id")
+    .eq("pengumuman_id", announcementId);
+  if (error) {
+    console.error("Could not load announcement push recipients", error.message);
+    return;
+  }
+
+  await sendWebPushToProfiles(
+    admin,
+    (data ?? []).map((row) => row.profile_id as string),
+    {
+      title: "Pengumuman baru di Wesbar",
+      body: "Buka Wesbar untuk membaca pengumuman terbaru.",
+      data: { type: "announcement", announcement_id: announcementId },
+    },
+  );
 }
 
 Deno.serve(async (request: Request) => {
@@ -104,5 +133,8 @@ Deno.serve(async (request: Request) => {
 
   const result = Array.isArray(data) ? data[0] : data;
   if (!result) return jsonResponse({ error: "Pengumuman tidak berhasil diterbitkan" }, 500);
+  if (typeof result.announcement_id === "string") {
+    EdgeRuntime.waitUntil(notifyAnnouncementRecipients(admin, result.announcement_id));
+  }
   return jsonResponse({ announcement: result }, 201);
 });

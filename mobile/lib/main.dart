@@ -24,6 +24,7 @@ import 'guest_repository.dart';
 import 'guest_scanner_page.dart';
 import 'manual_gate_log_pages.dart';
 import 'manual_gate_log_repository.dart';
+import 'push_notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -61,10 +62,12 @@ class _WesbarAppState extends State<WesbarApp> {
   bool _loading = true;
   String? _error;
   int _generation = 0;
+  late final PushNotificationService _pushNotifications;
 
   @override
   void initState() {
     super.initState();
+    _pushNotifications = PushNotificationService(widget.repository.client);
     _authSubscription = widget.repository.authChanges.listen((_) => _reload());
     // Avoid setState during the first build; restored sessions are read here.
     WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
@@ -73,6 +76,7 @@ class _WesbarAppState extends State<WesbarApp> {
   @override
   void dispose() {
     _authSubscription?.cancel();
+    unawaited(_pushNotifications.dispose());
     super.dispose();
   }
 
@@ -103,6 +107,7 @@ class _WesbarAppState extends State<WesbarApp> {
   }
 
   Future<void> _signOut() async {
+    await _pushNotifications.unregisterCurrentUser();
     await widget.repository.signOut();
     await _reload();
   }
@@ -241,6 +246,9 @@ class _WesbarAppState extends State<WesbarApp> {
         profile: profile,
         repository: widget.repository,
         onSignOut: _signOut,
+        onEnableNotifications: _pushNotifications.isConfigured
+            ? () => _pushNotifications.enableFor(profile)
+            : null,
       );
     }
     final panicGateway = SupabasePanicGateway(widget.repository.client);
@@ -256,6 +264,9 @@ class _WesbarAppState extends State<WesbarApp> {
         ),
         panicGateway: panicGateway,
         broadcastGateway: broadcastGateway,
+        onEnableNotifications: _pushNotifications.isConfigured
+            ? () => _pushNotifications.enableFor(profile)
+            : null,
         onOpenBroadcast: () => _openBroadcast(profile),
         onOpenIncidents: () {
           _navigatorKey.currentState?.push<void>(MaterialPageRoute<void>(
@@ -265,6 +276,9 @@ class _WesbarAppState extends State<WesbarApp> {
               broadcastGateway:
                   SupabaseBroadcastGateway(widget.repository.client),
               onSignOut: _signOut,
+              onEnableNotifications: _pushNotifications.isConfigured
+                  ? () => _pushNotifications.enableFor(profile)
+                  : null,
               onOpenBroadcast: () => _openBroadcast(profile),
               onManageTickets: () => _openTicketManagement(profile),
             ),
@@ -283,6 +297,9 @@ class _WesbarAppState extends State<WesbarApp> {
         gateway: panicGateway,
         broadcastGateway: broadcastGateway,
         onSignOut: _signOut,
+        onEnableNotifications: _pushNotifications.isConfigured
+            ? () => _pushNotifications.enableFor(profile)
+            : null,
         onOpenBroadcast: () => _openBroadcast(profile),
         onManageResidents: profile.role == 'admin'
             ? () => _openResidentManagement(profile)

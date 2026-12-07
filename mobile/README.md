@@ -1,6 +1,6 @@
 # Wesbar — M0, M1 Panic Button, Broadcast, dan Tiket (Flutter)
 
-Aplikasi berfokus pada RW 5; alamat warga ditautkan ke jalan, RT, dan RW 05. PB-01 mencakup pengelolaan nama dan alamat warga oleh pengurus RT di wilayahnya atau admin; perubahan dicatat tanpa menyalin nama/alamat ke detail audit. Migrasi `0013_profile_management.sql` menambahkan izin database dan audit untuk fitur ini, sedangkan `0014_rw5_scope.sql` menautkan seluruh RT ke RW 5. M0 mencakup autentikasi email/kata sandi, pendaftaran dengan persetujuan, dan verifikasi RT. M1 mencakup countdown 3 detik, mode latihan, pembuatan insiden, antrean lokal/retry, inbox penerima, respons, status penanganan, kontak darurat, Realtime in-app, dan eskalasi best-effort setelah 60 detik. Broadcast mencakup inbox, status baca, dan penerbitan langsung untuk pengurus RT/RW/admin. PB-05 memungkinkan warga membuat tiket fasilitas, keamanan, hewan, atau listrik dan melampirkan foto opsional. Notifikasi tetap in-app; FCM push ke aplikasi tertutup dan SMS belum tersedia. Flutter 3.47.9/Dart 3.13.7 tersedia di `D:\DevTools\flutter`; cache Flutter dan Pub diarahkan ke `D:\DevTools`; Android SDK dikonfigurasi di `D:\android\sedek`.
+Aplikasi berfokus pada RW 5; alamat warga ditautkan ke jalan, RT, dan RW 05. PB-01 mencakup pengelolaan nama dan alamat warga oleh pengurus RT di wilayahnya atau admin; perubahan dicatat tanpa menyalin nama/alamat ke detail audit. Migrasi `0013_profile_management.sql` menambahkan izin database dan audit untuk fitur ini, sedangkan `0014_rw5_scope.sql` menautkan seluruh RT ke RW 5. M0 mencakup autentikasi email/kata sandi, pendaftaran dengan persetujuan, dan verifikasi RT. M1 mencakup countdown 3 detik, mode latihan, pembuatan insiden, antrean lokal/retry, inbox penerima, respons, status penanganan, kontak darurat, Realtime in-app, dan eskalasi best-effort setelah 60 detik. Broadcast mencakup inbox, status baca, dan penerbitan langsung untuk pengurus RT/RW/admin. PB-05 memungkinkan warga membuat tiket fasilitas, keamanan, hewan, atau listrik dan melampirkan foto opsional. Push web FCM opsional disiapkan untuk alert darurat dan pengumuman setelah konfigurasi Firebase; Realtime tetap aktif sebagai kanal in-app. Push bukan kanal keselamatan yang terjamin, dan SMS belum tersedia. Flutter 3.47.9/Dart 3.13.7 tersedia di `D:\DevTools\flutter`; cache Flutter dan Pub diarahkan ke `D:\DevTools`; Android SDK dikonfigurasi di `D:\android\sedek`.
 
 Migrasi `0001` s.d. `0024` sudah diterapkan ke proyek Supabase demo tertaut. Edge Function `broadcast-publish` sudah dideploy. Jangan menaruh service-role key di aplikasi.
 
@@ -52,7 +52,7 @@ Pengurus RT dapat mengirim pengumuman langsung ke RT sendiri. Pengurus RW dan ad
 
 Untuk backend environment lain yang sudah tertaut, dari root proyek jalankan `supabase db push --linked`, lalu `supabase functions deploy broadcast-publish --use-api`. Jalankan migrasi dan deploy function sebelum mencoba fitur pada app. Fungsi memakai secret `SUPABASE_SERVICE_ROLE_KEY` di Edge Function Supabase; jangan pernah menyalinnya ke Flutter atau repository.
 
-Notifikasi Panic Button, Broadcast, pembaruan tiket, dan perubahan kontak darurat memakai **in-app Supabase Realtime**—penerima harus membuka aplikasi dan online. Migrasi `0019_ticket_realtime.sql` dan `0020_emergency_contact_realtime.sql` sudah diterapkan ke demo. Tidak ada FCM push atau SMS. Eskalasi Panic memakai background task Edge Function best-effort untuk percobaan cepat dan job `pg_cron` `wesbar-panic-auto-escalation` yang aktif sebagai fallback durabel tiap menit. Ambang tetap minimal 60 detik; karena granularitas jadwal, fallback bisa berjalan hingga sekitar dua menit setelah alert dibuat. Eskalasi bukan satu-satunya kanal keselamatan. Pengurus RT dapat menambah, mengubah, dan menonaktifkan kontak darurat RT dari dashboard; data kontak nyata harus dikonfirmasi sebelum tombol telepon digunakan. Rate limit Panic Button adalah maksimal tiga alert per warga dalam lima menit. Offline retry menyimpan UUID permintaan dan jenis insiden saja di storage perangkat; retry berjalan saat aplikasi kembali online/aktif.
+Notifikasi Panic Button, Broadcast, pembaruan tiket, dan perubahan kontak darurat tetap memakai **in-app Supabase Realtime**; penerima perlu membuka aplikasi dan online untuk melihat pembaruan in-app. Jika FCM dikonfigurasi, push web best-effort dikirim untuk Panic Button non-latihan dan Broadcast; pembaruan tiket/kontak darurat belum mengirim push. Migrasi `0019_ticket_realtime.sql` dan `0020_emergency_contact_realtime.sql` sudah diterapkan ke demo. Push dapat terlambat, tidak terkirim, atau diblokir oleh browser; jangan mengandalkannya sebagai kanal keselamatan tunggal atau pengganti prosedur darurat. SMS belum tersedia. Eskalasi Panic memakai background task Edge Function best-effort untuk percobaan cepat dan job `pg_cron` `wesbar-panic-auto-escalation` yang aktif sebagai fallback durabel tiap menit. Ambang tetap minimal 60 detik; karena granularitas jadwal, fallback bisa berjalan hingga sekitar dua menit setelah alert dibuat. Eskalasi bukan satu-satunya kanal keselamatan. Pengurus RT dapat menambah, mengubah, dan menonaktifkan kontak darurat RT dari dashboard; data kontak nyata harus dikonfirmasi sebelum tombol telepon digunakan. Rate limit Panic Button adalah maksimal tiga alert per warga dalam lima menit. Offline retry menyimpan UUID permintaan dan jenis insiden saja di storage perangkat; retry berjalan saat aplikasi kembali online/aktif.
 
 ## Demo Web melalui GitHub Pages
 
@@ -66,3 +66,50 @@ Sebelum menjalankan workflow:
 4. Push workflow ini ke branch `main`, atau jalankan **Actions → Deploy Flutter Web Demo → Run workflow**. Setelah status job hijau, buka URL dari output deployment.
 
 Link ini mengarah ke Supabase demo, bukan project production. Gunakan hanya akun dan data demo. Jika repository privat dan paket GitHub tidak mengizinkan Pages publik, deploy artifact yang sama ke hosting publik lain seperti Cloudflare Pages atau Netlify.
+
+## Push notification web (Firebase Cloud Messaging)
+
+Push FCM web hanya aktif setelah Firebase, GitHub Actions, dan Supabase dikonfigurasi. Tanpa konfigurasi Firebase lengkap, aplikasi tetap dapat dibangun dan memakai Supabase Realtime, tetapi tombol opt-in push tidak ditampilkan. Implementasi saat ini mengirim push untuk Panic Button non-latihan dan pengumuman; tiket serta perubahan kontak darurat tetap in-app saja.
+
+### 1. Siapkan Firebase Web App
+
+1. Buat atau pilih project di [Firebase Console](https://console.firebase.google.com/), lalu tambahkan aplikasi **Web** (ikon `</>`). Catat `apiKey`, `appId`, `messagingSenderId`, dan `projectId` dari Firebase project settings → General → Your apps.
+2. Di project settings → **Cloud Messaging**, aktifkan Cloud Messaging API jika belum aktif. Di bagian **Web Push certificates**, pilih **Generate key pair** dan catat public key VAPID.
+3. Di **Google Cloud Console → IAM**, siapkan service account khusus untuk pengiriman push dan beri role **Firebase Cloud Messaging API Admin** (`roles/firebasecloudmessaging.admin`) pada project Firebase tersebut. Buat/download private key JSON untuk service account itu. Simpan file dengan aman; private key tidak boleh masuk ke repository atau aplikasi Flutter.
+
+Empat nilai dari konfigurasi Web App dan public VAPID key bukan rahasia server. Tambahkan semuanya di repository GitHub → **Settings → Secrets and variables → Actions → Variables**:
+
+- `FIREBASE_API_KEY`
+- `FIREBASE_APP_ID`
+- `FIREBASE_MESSAGING_SENDER_ID`
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_VAPID_KEY`
+
+Workflow membuat `firebase-messaging-sw.js` di folder Web saat build jika kelima variable tersedia. Tidak perlu menambahkan file worker secara manual. Jangan menyimpan private key service account di GitHub Variables atau `--dart-define`.
+
+### 2. Simpan kredensial server di Supabase
+
+Di Supabase Dashboard untuk project yang sama dengan aplikasi, buka **Edge Functions → Secrets** dan tambahkan:
+
+- Name: `FIREBASE_SERVICE_ACCOUNT_JSON`
+- Value: seluruh isi service-account JSON (boleh satu baris/compact JSON)
+
+Secret ini hanya dibaca Edge Function dan dipakai untuk memperoleh OAuth token FCM. Jangan tempelkan nilainya ke chat, commit, Flutter, README, atau GitHub. `WESBAR_WEB_URL` opsional; bila URL hosting berbeda, atur nilainya ke URL HTTPS aplikasi yang akan dibuka saat notifikasi diklik. Default-nya adalah URL GitHub Pages demo di atas.
+
+Deploy ulang kedua function dari root repository setelah secret tersedia:
+
+```powershell
+supabase functions deploy panic-create --use-api
+supabase functions deploy broadcast-publish --use-api
+```
+
+Pastikan migrasi Supabase yang membuat tabel `fcm_token` sudah diterapkan. Aplikasi menyimpan Firebase Installation ID (FID) di kolom `token` setelah pengguna terverifikasi memilih **Aktifkan notifikasi**; izin browser ditanyakan saat itu, bukan saat membuka halaman.
+
+### 3. Build dan uji
+
+1. Jalankan ulang workflow **Actions → Deploy Flutter Web Demo → Run workflow** setelah lima GitHub Variables diisi, lalu tunggu deployment berhasil.
+2. Buka URL melalui HTTPS pada browser yang mendukung Web Push, masuk dengan akun demo terverifikasi, lalu aktifkan notifikasi dari tab **Profil** (warga) atau tombol pada inbox pengurus. Izinkan notifikasi di browser.
+3. Dengan akun pengurus, kirim pengumuman non-darurat yang mencakup akun penerima tersebut. Untuk uji, jangan membuat Panic Button nyata—mode latihan memang tidak mengirim push. Uji saat tab Wesbar tidak aktif/tertutup; jika perlu, cek izin notifikasi browser dan row `fcm_token` milik akun di Supabase.
+4. Untuk iPhone/iPad, Web Push memerlukan aplikasi web ditambahkan ke Home Screen pada versi iOS/iPadOS yang mendukungnya; HTTPS saja tidak cukup.
+
+Push bersifat best-effort dan bergantung pada browser, izin pengguna, jaringan, serta layanan Firebase. Realtime in-app tetap dipertahankan, dan push/SMS tidak boleh dianggap sebagai jalur tunggal untuk keadaan darurat. Rujukan: [FCM JavaScript client](https://firebase.google.com/docs/cloud-messaging/js/client), [FCM HTTP v1 authorization](https://firebase.google.com/docs/cloud-messaging/send/v1-api), dan [FCM access control](https://firebase.google.com/docs/cloud-messaging/control-access).

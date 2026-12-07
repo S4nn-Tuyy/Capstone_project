@@ -41,16 +41,51 @@ jobs:
           REPOSITORY_NAME: ${{ github.event.repository.name }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          FIREBASE_VAPID_KEY: ${{ vars.FIREBASE_VAPID_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "::error::Set SUPABASE_URL and SUPABASE_ANON_KEY in repository Actions variables."
             exit 1
           fi
+          if [ -n "$FIREBASE_API_KEY" ] && [ -n "$FIREBASE_APP_ID" ] && \
+             [ -n "$FIREBASE_MESSAGING_SENDER_ID" ] && [ -n "$FIREBASE_PROJECT_ID" ] && \
+             [ -n "$FIREBASE_VAPID_KEY" ]; then
+            python3 - <<'PY'
+          import json
+          import os
+
+          config = {
+              "apiKey": os.environ["FIREBASE_API_KEY"],
+              "appId": os.environ["FIREBASE_APP_ID"],
+              "messagingSenderId": os.environ["FIREBASE_MESSAGING_SENDER_ID"],
+              "projectId": os.environ["FIREBASE_PROJECT_ID"],
+          }
+          script = (
+              "importScripts('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js');\n"
+              "importScripts('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js');\n"
+              f"firebase.initializeApp({json.dumps(config)});\n"
+              "firebase.messaging();\n"
+          )
+          with open("web/firebase-messaging-sw.js", "w", encoding="utf-8") as worker:
+              worker.write(script)
+          PY
+          else
+            echo "::notice::Firebase Web variables are incomplete; push registration will remain unavailable."
+          fi
           flutter pub get
           flutter build web --release \
             --base-href "/${REPOSITORY_NAME}/" \
             --dart-define="SUPABASE_URL=$SUPABASE_URL" \
-            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
+            --dart-define="FIREBASE_API_KEY=$FIREBASE_API_KEY" \
+            --dart-define="FIREBASE_APP_ID=$FIREBASE_APP_ID" \
+            --dart-define="FIREBASE_MESSAGING_SENDER_ID=$FIREBASE_MESSAGING_SENDER_ID" \
+            --dart-define="FIREBASE_PROJECT_ID=$FIREBASE_PROJECT_ID" \
+            --dart-define="FIREBASE_VAPID_KEY=$FIREBASE_VAPID_KEY"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

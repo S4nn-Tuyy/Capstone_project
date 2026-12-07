@@ -6,6 +6,7 @@ import 'broadcast_pages.dart';
 import 'broadcast_repository.dart';
 import 'm0_repository.dart';
 import 'm1_repository.dart';
+import 'push_notification_action.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({
@@ -383,6 +384,7 @@ class RtVerificationPage extends StatefulWidget {
     required this.panicGateway,
     required this.onSignOut,
     this.broadcastGateway,
+    this.onEnableNotifications,
     this.onOpenIncidents,
     this.onOpenBroadcast,
     this.onManageResidents,
@@ -397,6 +399,7 @@ class RtVerificationPage extends StatefulWidget {
   final PanicGateway panicGateway;
   final Future<void> Function() onSignOut;
   final BroadcastGateway? broadcastGateway;
+  final Future<bool> Function()? onEnableNotifications;
   final VoidCallback? onOpenIncidents;
   final VoidCallback? onOpenBroadcast;
   final VoidCallback? onManageResidents;
@@ -525,6 +528,16 @@ class _RtVerificationPageState extends State<RtVerificationPage> {
           ],
         ),
         body: Column(children: [
+          if (widget.onEnableNotifications != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: PushNotificationAction(
+                  onEnable: widget.onEnableNotifications!,
+                ),
+              ),
+            ),
           if (widget.onOpenIncidents != null)
             FutureBuilder<List<IncidentSummary>>(
               future: _activeIncidents,

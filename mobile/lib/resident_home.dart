@@ -12,6 +12,7 @@ import 'ticket_pages.dart';
 import 'ticket_repository.dart';
 import 'guest_invitation_pages.dart';
 import 'guest_repository.dart';
+import 'push_notification_action.dart';
 
 class ResidentHomeShell extends StatefulWidget {
   const ResidentHomeShell({
@@ -19,11 +20,13 @@ class ResidentHomeShell extends StatefulWidget {
     required this.profile,
     required this.repository,
     required this.onSignOut,
+    this.onEnableNotifications,
   });
 
   final ResidentProfile profile;
   final M0Repository repository;
   final Future<void> Function() onSignOut;
+  final Future<bool> Function()? onEnableNotifications;
 
   @override
   State<ResidentHomeShell> createState() => _ResidentHomeShellState();
@@ -71,6 +74,7 @@ class _ResidentHomeShellState extends State<ResidentHomeShell> {
             _ResidentProfileTab(
               profile: widget.profile,
               onSignOut: widget.onSignOut,
+              onEnableNotifications: widget.onEnableNotifications,
             ),
           ],
         ),
@@ -89,10 +93,12 @@ class _ResidentProfileTab extends StatelessWidget {
   const _ResidentProfileTab({
     required this.profile,
     required this.onSignOut,
+    this.onEnableNotifications,
   });
 
   final ResidentProfile profile;
   final Future<void> Function() onSignOut;
+  final Future<bool> Function()? onEnableNotifications;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -132,7 +138,10 @@ class _ResidentProfileTab extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                if (onEnableNotifications != null) ...[
+                  PushNotificationAction(onEnable: onEnableNotifications!),
+                  const SizedBox(height: 12),
+                ],
                 FilledButton.icon(
                   onPressed: onSignOut,
                   icon: const Icon(Icons.logout),

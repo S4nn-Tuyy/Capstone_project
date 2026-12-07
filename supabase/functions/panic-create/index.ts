@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendWebPushToProfiles } from "../_shared/fcm.ts";
 
 declare const EdgeRuntime: {
   waitUntil(promise: Promise<unknown>): void;
@@ -16,6 +17,30 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
+}
+
+async function notifyPanicRecipients(
+  admin: ReturnType<typeof createClient>,
+  incidentId: string,
+): Promise<void> {
+  const { data, error } = await admin
+    .from("insiden_penerima")
+    .select("profile_id")
+    .eq("insiden_id", incidentId);
+  if (error) {
+    console.error("Could not load panic push recipients", incidentId, error.message);
+    return;
+  }
+
+  await sendWebPushToProfiles(
+    admin,
+    (data ?? []).map((row) => row.profile_id as string),
+    {
+      title: "Permintaan bantuan di Wesbar",
+      body: "Ada warga meminta bantuan. Buka Wesbar untuk melihat insiden.",
+      data: { type: "panic", incident_id: incidentId },
+    },
+  );
 }
 
 async function escalateAfterSixtySeconds(
@@ -98,6 +123,7 @@ Deno.serve(async (request: Request) => {
     // This is a best-effort, bounded background task on Supabase Edge Runtime.
     // A durable scheduler/queue is still preferable for production-critical alerts.
     EdgeRuntime.waitUntil(escalateAfterSixtySeconds(admin, result.incident_id));
+    EdgeRuntime.waitUntil(notifyPanicRecipients(admin, result.incident_id));
   }
 
   return jsonResponse({
