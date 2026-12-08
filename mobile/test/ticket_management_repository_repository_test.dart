@@ -209,6 +209,13 @@ void main() {
       expect(requests[index].url.queryParameters['id'], 'eq.ticket-1');
       expect(jsonDecode(requests[index].body), {'status': statuses[index]});
     }
+    final pushRequests = harness.requests
+        .where((request) => request.url.path == '/functions/v1/ticket-notify')
+        .toList();
+    expect(pushRequests, hasLength(statuses.length));
+    for (final request in pushRequests) {
+      expect(jsonDecode(request.body), {'history_id': 'ticket-1'});
+    }
   });
 
   test('status updates reject invalid values and report zero matching tickets',
@@ -270,6 +277,10 @@ void main() {
       'level': 'rw',
       'alasan_eskalasi': 'Perlu dukungan RW',
     });
+    final pushRequest = harness.requests.singleWhere(
+      (request) => request.url.path == '/functions/v1/ticket-notify',
+    );
+    expect(jsonDecode(pushRequest.body), {'history_id': 'ticket-1'});
   });
 
   test('admin can escalate an RT-level ticket', () async {

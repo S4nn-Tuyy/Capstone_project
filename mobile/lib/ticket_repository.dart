@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import 'm0_repository.dart';
+import 'ticket_push_notifications.dart';
 
 abstract final class TicketCategories {
   static const labels = {
@@ -273,6 +274,13 @@ class SupabaseTicketGateway implements TicketGateway {
       }
       rethrow;
     }
+
+    await requestTicketPushNotification(
+      client: client,
+      profileId: currentUserId,
+      ticketId: ticketId,
+      action: 'dibuat',
+    );
   }
 
   @override

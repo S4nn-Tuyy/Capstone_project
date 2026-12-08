@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'm0_repository.dart';
+import 'ticket_push_notifications.dart';
 import 'ticket_repository.dart';
 
 class ManagedTicket {
@@ -182,6 +183,12 @@ class SupabaseTicketManagementGateway implements TicketManagementGateway {
     if (row == null) {
       throw StateError('Tiket tidak ditemukan atau akses pengurus ditolak.');
     }
+    await requestTicketPushNotification(
+      client: client,
+      profileId: profile.id,
+      ticketId: ticketId,
+      action: 'status',
+    );
   }
 
   @override
@@ -208,6 +215,12 @@ class SupabaseTicketManagementGateway implements TicketManagementGateway {
     if (row == null) {
       throw StateError('Tiket sudah dieskalasi atau akses ditolak.');
     }
+    await requestTicketPushNotification(
+      client: client,
+      profileId: profile.id,
+      ticketId: ticketId,
+      action: 'eskalasi',
+    );
   }
 
   @override

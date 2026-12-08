@@ -7,6 +7,19 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'm0_repository.dart';
 
+Future<void> registerPushInstallation({
+  required SupabaseClient client,
+  required String installationId,
+}) async {
+  await client.rpc(
+    'register_fcm_token',
+    params: {
+      'p_token': installationId,
+      'p_platform': 'web',
+    },
+  );
+}
+
 class PushNotificationService {
   PushNotificationService(this._client);
 
@@ -77,7 +90,7 @@ class PushNotificationService {
       final installationId = await registered.future.timeout(
         const Duration(seconds: 15),
       );
-      await _saveInstallationId(profile.id, installationId);
+      await _saveInstallationId(installationId);
       return true;
     } catch (_) {
       await _registration?.cancel();
@@ -163,25 +176,18 @@ class PushNotificationService {
     return FirebaseMessaging.instance;
   }
 
-  Future<void> _saveInstallationId(
-      String profileId, String installationId) async {
-    await _client.from('fcm_token').upsert(
-      {
-        'profile_id': profileId,
-        'token': installationId,
-        'platform': 'web',
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      onConflict: 'token',
-    );
-  }
+  Future<void> _saveInstallationId(String installationId) =>
+      registerPushInstallation(
+        client: _client,
+        installationId: installationId,
+      );
 
   Future<void> _saveRefreshedInstallationId(String installationId) async {
     final profileId = _registeredProfileId;
     if (profileId == null || _client.auth.currentUser?.id != profileId) return;
 
     try {
-      await _saveInstallationId(profileId, installationId);
+      await _saveInstallationId(installationId);
     } catch (error) {
       debugPrint('Could not refresh this device push registration: $error');
     }

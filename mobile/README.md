@@ -69,7 +69,7 @@ Link ini mengarah ke Supabase demo, bukan project production. Gunakan hanya akun
 
 ## Push notification web (Firebase Cloud Messaging)
 
-Push FCM web hanya aktif setelah Firebase, GitHub Actions, dan Supabase dikonfigurasi. Tanpa konfigurasi Firebase lengkap, aplikasi tetap dapat dibangun dan memakai Supabase Realtime, tetapi tombol opt-in push tidak ditampilkan. Implementasi saat ini mengirim push untuk Panic Button non-latihan dan pengumuman; tiket serta perubahan kontak darurat tetap in-app saja.
+Push FCM web hanya aktif setelah Firebase, GitHub Actions, dan Supabase dikonfigurasi. Tanpa konfigurasi Firebase lengkap, aplikasi tetap dapat dibangun dan memakai Supabase Realtime, tetapi tombol opt-in push tidak ditampilkan. Push best-effort dikirim untuk Panic Button non-latihan, pengumuman, dan aksi tiket dari aplikasi: tiket baru ke pengurus RT, perubahan status atau eskalasi manual ke pelapor, serta eskalasi manual ke pengurus RW/admin. Eskalasi otomatis SLA dan perubahan kontak darurat tetap in-app saja.
 
 ### 1. Siapkan Firebase Web App
 
@@ -96,20 +96,21 @@ Di Supabase Dashboard untuk project yang sama dengan aplikasi, buka **Edge Funct
 
 Secret ini hanya dibaca Edge Function dan dipakai untuk memperoleh OAuth token FCM. Jangan tempelkan nilainya ke chat, commit, Flutter, README, atau GitHub. `WESBAR_WEB_URL` opsional; bila URL hosting berbeda, atur nilainya ke URL HTTPS aplikasi yang akan dibuka saat notifikasi diklik. Default-nya adalah URL GitHub Pages demo di atas.
 
-Deploy ulang kedua function dari root repository setelah secret tersedia:
+Deploy ulang ketiga Edge Function dari root repository setelah secret tersedia:
 
 ```powershell
 supabase functions deploy panic-create --use-api
 supabase functions deploy broadcast-publish --use-api
+supabase functions deploy ticket-notify --use-api
 ```
 
-Pastikan migrasi Supabase yang membuat tabel `fcm_token` sudah diterapkan. Aplikasi menyimpan Firebase Installation ID (FID) di kolom `token` setelah pengguna terverifikasi memilih **Aktifkan notifikasi**; izin browser ditanyakan saat itu, bukan saat membuka halaman.
+Pastikan migrasi Supabase yang membuat tabel `fcm_token`, `0025_ticket_push_attempts.sql`, dan `0026_fcm_token_registration.sql` sudah diterapkan. Aplikasi menyimpan Firebase Installation ID (FID) lewat RPC `register_fcm_token` setelah pengguna terverifikasi memilih **Aktifkan notifikasi**. RPC mengalihkan FID browser yang sama ke profil aktif saat akun berganti; klien tidak menulis langsung ke tabel. Izin browser ditanyakan saat opt-in, bukan saat membuka halaman.
 
 ### 3. Build dan uji
 
 1. Jalankan ulang workflow **Actions → Deploy Flutter Web Demo → Run workflow** setelah lima GitHub Variables diisi, lalu tunggu deployment berhasil.
 2. Buka URL melalui HTTPS pada browser yang mendukung Web Push, masuk dengan akun demo terverifikasi, lalu aktifkan notifikasi dari tab **Profil** (warga) atau tombol pada inbox pengurus. Izinkan notifikasi di browser.
-3. Dengan akun pengurus, kirim pengumuman non-darurat yang mencakup akun penerima tersebut. Untuk uji, jangan membuat Panic Button nyata—mode latihan memang tidak mengirim push. Uji saat tab Wesbar tidak aktif/tertutup; jika perlu, cek izin notifikasi browser dan row `fcm_token` milik akun di Supabase.
+3. Dengan akun pengurus, kirim pengumuman non-darurat yang mencakup akun penerima tersebut. Uji buat tiket sebagai warga (push ke pengurus RT), lalu ubah status atau eskalasi secara manual (push ke pelapor dan, saat eskalasi, pengurus RW/admin). Untuk uji Panic Button, jangan membuat insiden nyata—mode latihan memang tidak mengirim push. Uji saat tab Wesbar tidak aktif/tertutup; jika perlu, cek izin notifikasi browser dan row `fcm_token` milik akun di Supabase.
 4. Untuk iPhone/iPad, Web Push memerlukan aplikasi web ditambahkan ke Home Screen pada versi iOS/iPadOS yang mendukungnya; HTTPS saja tidak cukup.
 
 Push bersifat best-effort dan bergantung pada browser, izin pengguna, jaringan, serta layanan Firebase. Realtime in-app tetap dipertahankan, dan push/SMS tidak boleh dianggap sebagai jalur tunggal untuk keadaan darurat. Rujukan: [FCM JavaScript client](https://firebase.google.com/docs/cloud-messaging/js/client), [FCM HTTP v1 authorization](https://firebase.google.com/docs/cloud-messaging/send/v1-api), dan [FCM access control](https://firebase.google.com/docs/cloud-messaging/control-access).

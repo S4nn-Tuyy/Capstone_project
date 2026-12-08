@@ -132,6 +132,52 @@ void main() {
     expect(harness.requests.where(_isGatewayRequest), isEmpty);
   });
 
+  test('ticket creation requests a push for its history event', () async {
+    final harness = SupabaseTestHarness(
+      responder: (request) async {
+        if (request.url.path == '/rest/v1/tiket') {
+          return SupabaseTestHarness.emptyResponse(201);
+        }
+        if (request.url.path == '/rest/v1/tiket_riwayat') {
+          return SupabaseTestHarness.jsonResponse({'id': 'history-1'});
+        }
+        if (request.url.path == '/functions/v1/ticket-notify') {
+          return SupabaseTestHarness.jsonResponse(
+            {'notification': 'queued'},
+            202,
+          );
+        }
+        return SupabaseTestHarness.jsonResponse([]);
+      },
+    );
+    addTearDown(harness.close);
+    await harness.signInAs(_resident.id);
+    final gateway = SupabaseTicketGateway(harness.client);
+
+    await gateway.createTicket(
+      profile: _resident,
+      category: 'fasilitas',
+      description: 'Lampu jalan mati',
+    );
+
+    final ticketRequest = harness.requests.singleWhere(
+      (request) => request.url.path == '/rest/v1/tiket',
+    );
+    final ticketBody = jsonDecode(ticketRequest.body) as Map<String, dynamic>;
+    final ticketId = ticketBody['id'];
+    final historyRequest = harness.requests.singleWhere(
+      (request) => request.url.path == '/rest/v1/tiket_riwayat',
+    );
+    expect(historyRequest.url.queryParameters['tiket_id'], 'eq.$ticketId');
+    expect(historyRequest.url.queryParameters['actor_id'], 'eq.${_resident.id}');
+    expect(historyRequest.url.queryParameters['aksi'], 'eq.dibuat');
+
+    final pushRequest = harness.requests.singleWhere(
+      (request) => request.url.path == '/functions/v1/ticket-notify',
+    );
+    expect(jsonDecode(pushRequest.body), {'history_id': 'history-1'});
+  });
+
   test('ticket creation inserts trimmed details without photo fields', () async {
     final harness = SupabaseTestHarness(
       responder: (_) async => SupabaseTestHarness.emptyResponse(201),
